@@ -1,0 +1,153 @@
+package com.walkietalkie.mod.item;
+
+import com.walkietalkie.mod.util.FrequencyUtil;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+
+/**
+ * Hand-held walkie talkie item.
+ *
+ * Right-click: open frequency GUI (client side - handled via packet)
+ * Shift + Right-click: cycle frequency
+ *
+ * NBT keys:
+ *   Frequency (float)  – current channel
+ *   Active (boolean)   – PTT (push-to-talk) state
+ */
+public class WalkieTalkieItem extends Item {
+
+    private static final String NBT_FREQ = "Frequency";
+    private static final String NBT_ACTIVE = "Active";
+
+    public WalkieTalkieItem(Properties props) {
+        super(props);
+    }
+
+    @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+
+        if (player.isShiftKeyDown()) {
+            // Shift + right-click → cycle frequency
+            float current = getFrequency(stack);
+            float next = FrequencyUtil.nextFrequency(current);
+            setFrequency(stack, next);
+
+            if (level.isClientSide) {
+                player.displayClientMessage(
+                    Component.literal("§7Частота: §6" + FrequencyUtil.formatFrequency(next)), true);
+            }
+        } else {
+            // Right-click → toggle PTT / send signal
+            boolean active = !isActive(stack);
+            setActive(stack, active);
+
+            if (!level.isClientSide) {
+                broadcastFromItem(stack, player, (ServerLevel) level, active);
+            } else {
+                String status = active ? "§aВКЛ" : "§cВЫКЛ";
+                player.displayClientMessage(
+                    Component.literal("§7[Рация] " + status + " §7| §6" +
+                        FrequencyUtil.formatFrequency(getFrequency(stack))), true);
+            }
+        }
+
+        return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+    }
+
+    private void broadcastFromItem(ItemStack stack, Player sender, ServerLevel level, boolean isOn) {
+        if (!isOn) return;
+
+        float frequency = getFrequency(stack);
+        BlockPos origin = sender.blockPosition();
+
+        // Find nearby players with same frequency walkie talkie
+        level.players().forEach(other -> {
+            if (other == sender) return;
+            ItemStack mainHand = other.getMainHandItem();
+            ItemStack offHand = other.getOffhandItem();
+
+            for (ItemStack held : new ItemStack[]{mainHand, offHand}) {
+                if (held.getItem() instanceof WalkieTalkieItem && isActive(held)) {
+                    float otherFreq = getFrequency(held);
+                    if (Math.abs(otherFreq - frequency) < 0.01f) {
+                        double dist = Math.sqrt(origin.distSqr(other.blockPosition()));
+                        if (FrequencyUtil.hasSignal(dist)) {
+                            float quality = FrequencyUtil.getSignalQuality(dist);
+                            String signal = FrequencyUtil.getStaticLevel(quality);
+                            other.sendSystemMessage(Component.literal(
+                                "§7[Рация §6" + FrequencyUtil.formatFrequency(frequency) +
+                                "§7] §f" + sender.getName().getString() +
+                                " §8(" + signal + ")"
+                            ));
+                        }
+                    }
+                }
+            }
+        });
+
+        // Also relay to block radios
+        level.blockEntityList.forEach(be -> {
+            if (be instanceof com.walkietalkie.mod.blockentity.WalkieTalkieBlockEntity blockBE) {
+                if (Math.abs(blockBE.getFrequency() - frequency) < 0.01f && blockBE.isActive()) {
+                    double dist = Math.sqrt(origin.distSqr(be.getBlockPos()));
+                    if (FrequencyUtil.hasSignal(dist)) {
+                        blockBE.receiveMessage("[" + sender.getName().getString() + "] (рация)");
+                    }
+                }
+            }
+        });
+    }
+
+    // ─── Tooltip ─────────────────────────────────────────────────────────────────
+
+    @Override
+    public void appendHoverText(ItemStack stack, @Nullable Level level,
+                                 List<Component> components, TooltipFlag flag) {
+        float freq = getFrequency(stack);
+        boolean active = isActive(stack);
+        components.add(Component.literal("§7Частота: §6" + FrequencyUtil.formatFrequency(freq)));
+        components.add(Component.literal("§7Статус: " + (active ? "§aВКЛ" : "§cВЫКЛ")));
+        components.add(Component.literal("§8ПКМ: вкл/выкл | Shift+ПКМ: частота"));
+        super.appendHoverText(stack, level, components, flag);
+    }
+
+    // ─── NBT helpers ─────────────────────────────────────────────────────────────
+
+    public static float getFrequency(ItemStack stack) {
+        CompoundTag tag = stack.getOrCreateTag();
+        if (!tag.contains(NBT_FREQ)) return FrequencyUtil.MIN_FREQ;
+        return tag.getFloat(NBT_FREQ);
+    }
+
+    public static void setFrequency(ItemStack stack, float freq) {
+        stack.getOrCreateTag().putFloat(NBT_FREQ, FrequencyUtil.clampFrequency(freq));
+    }
+
+    public static boolean isActive(ItemStack stack) {
+        CompoundTag tag = stack.getOrCreateTag();
+        return tag.contains(NBT_ACTIVE) && tag.getBoolean(NBT_ACTIVE);
+    }
+
+    public static void setActive(ItemStack stack, boolean active) {
+        stack.getOrCreateTag().putBoolean(NBT_ACTIVE, active);
+    }
+
+    @Override
+    public boolean isFoil(ItemStack stack) {
+        return isActive(stack); // Glint effect when active
+    }
+}

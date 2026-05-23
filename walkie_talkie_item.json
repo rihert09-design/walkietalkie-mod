@@ -1,0 +1,45 @@
+package com.walkietalkie.mod.screen;
+
+import com.walkietalkie.mod.WalkieTalkie;
+import com.walkietalkie.mod.blockentity.WalkieTalkieBlockEntity;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.common.extensions.IForgeMenuType;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+
+public class WalkieTalkieBlockMenu extends AbstractContainerMenu {
+
+    public static final DeferredRegister<MenuType<?>> MENUS =
+            DeferredRegister.create(ForgeRegistries.MENU_TYPES, WalkieTalkie.MOD_ID);
+
+    public static final RegistryObject<MenuType<WalkieTalkieBlockMenu>> WALKIE_TALKIE_MENU =
+            MENUS.register("walkie_talkie_menu",
+                    () -> IForgeMenuType.create(WalkieTalkieBlockMenu::new));
+
+    private final WalkieTalkieBlockEntity blockEntity;
+
+    public WalkieTalkieBlockMenu(int id, Inventory inv, FriendlyByteBuf buf) {
+        this(id, inv, (WalkieTalkieBlockEntity) inv.player.level()
+                .getBlockEntity(buf.readBlockPos()));
+    }
+
+    public WalkieTalkieBlockMenu(int id, Inventory inv, WalkieTalkieBlockEntity be) {
+        super(WALKIE_TALKIE_MENU.get(), id);
+        this.blockEntity = be;
+    }
+
+    public WalkieTalkieBlockEntity getBlockEntity() {
+        return blockEntity;
+    }
+
+    @Override
+    public boolean stillValid(Player player) {
+        return true;
+    }
+}

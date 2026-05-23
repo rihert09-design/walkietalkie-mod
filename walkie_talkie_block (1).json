@@ -1,0 +1,131 @@
+package com.walkietalkie.mod.screen;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.walkietalkie.mod.WalkieTalkie;
+import com.walkietalkie.mod.blockentity.WalkieTalkieBlockEntity;
+import com.walkietalkie.mod.network.BlockFrequencyPacket;
+import com.walkietalkie.mod.network.BlockTogglePacket;
+import com.walkietalkie.mod.network.ModMessages;
+import com.walkietalkie.mod.util.FrequencyUtil;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Inventory;
+
+public class WalkieTalkieBlockScreen extends AbstractContainerScreen<WalkieTalkieBlockMenu> {
+
+    private static final ResourceLocation TEXTURE =
+            new ResourceLocation(WalkieTalkie.MOD_ID, "textures/gui/walkie_talkie_gui.png");
+
+    private final WalkieTalkieBlockEntity blockEntity;
+
+    public WalkieTalkieBlockScreen(WalkieTalkieBlockMenu menu, Inventory inv, Component title) {
+        super(menu, inv, title);
+        this.blockEntity = menu.getBlockEntity();
+        this.imageWidth = 176;
+        this.imageHeight = 166;
+    }
+
+    @Override
+    protected void init() {
+        super.init();
+        int x = this.leftPos;
+        int y = this.topPos;
+
+        // Frequency DOWN button
+        addRenderableWidget(Button.builder(Component.literal("◄"), btn -> {
+            float newFreq = FrequencyUtil.prevFrequency(blockEntity.getFrequency());
+            ModMessages.get().sendToServer(new BlockFrequencyPacket(blockEntity.getBlockPos(), newFreq));
+        }).bounds(x + 20, y + 50, 20, 20).build());
+
+        // Frequency UP button
+        addRenderableWidget(Button.builder(Component.literal("►"), btn -> {
+            float newFreq = FrequencyUtil.nextFrequency(blockEntity.getFrequency());
+            ModMessages.get().sendToServer(new BlockFrequencyPacket(blockEntity.getBlockPos(), newFreq));
+        }).bounds(x + 136, y + 50, 20, 20).build());
+
+        // Toggle ON/OFF button
+        addRenderableWidget(Button.builder(
+                Component.literal(blockEntity.isActive() ? "■ ВЫКЛ" : "► ВКЛ"), btn -> {
+                    ModMessages.get().sendToServer(new BlockTogglePacket(blockEntity.getBlockPos()));
+                    btn.setMessage(Component.literal(blockEntity.isActive() ? "► ВКЛ" : "■ ВЫКЛ"));
+                }).bounds(x + 63, y + 110, 50, 20).build());
+    }
+
+    @Override
+    protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        int x = this.leftPos;
+        int y = this.topPos;
+
+        // Dark background panel
+        graphics.fill(x, y, x + imageWidth, y + imageHeight, 0xFF1A1A2E);
+
+        // Title bar
+        graphics.fill(x, y, x + imageWidth, y + 20, 0xFF16213E);
+
+        // Frequency display box
+        graphics.fill(x + 44, y + 44, x + 132, y + 76, 0xFF0F3460);
+        graphics.fill(x + 45, y + 45, x + 131, y + 75, 0xFF1A1A2E);
+
+        // Signal bar section
+        graphics.fill(x + 20, y + 85, x + 156, y + 102, 0xFF0D0D1A);
+
+        // Signal bars
+        float quality = 1.0f; // simplified — full bars when open
+        int barCount = Math.round(quality * 5);
+        int[] barColors = {0xFF00FF41, 0xFF00FF41, 0xFFFFFF00, 0xFFFF8C00, 0xFFFF0000};
+        for (int i = 0; i < 5; i++) {
+            int barX = x + 25 + i * 26;
+            int barH = 5 + i * 2;
+            int barY = y + 97 - barH;
+            int color = i < barCount ? barColors[Math.min(i, 4)] : 0xFF333355;
+            graphics.fill(barX, barY, barX + 18, y + 97, color);
+        }
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        this.renderBackground(graphics);
+        super.render(graphics, mouseX, mouseY, partialTick);
+        this.renderTooltip(graphics, mouseX, mouseY);
+
+        int x = this.leftPos;
+        int y = this.topPos;
+
+        // Title
+        graphics.drawString(this.font,
+                Component.literal("§6РАЦИЯ"), x + 70, y + 6, 0xFFE0A020, false);
+
+        // Frequency display
+        String freqStr = FrequencyUtil.formatFrequency(blockEntity.getFrequency());
+        int freqWidth = this.font.width(freqStr);
+        graphics.drawString(this.font,
+                Component.literal("§b" + freqStr), x + 88 - freqWidth / 2, y + 57, 0xFF00FFFF, false);
+
+        // Status
+        String status = blockEntity.isActive() ? "§aАКТИВНА" : "§cОТКЛЮЧЕНА";
+        graphics.drawString(this.font, Component.literal(status), x + 65, y + 30, 0xFFFFFFFF, false);
+
+        // Last message
+        String msg = blockEntity.getLastMessage();
+        if (msg != null && !msg.isEmpty()) {
+            graphics.drawString(this.font,
+                    Component.literal("§7> §f" + msg), x + 10, y + 140, 0xFFFFFFFF, false);
+        } else {
+            graphics.drawString(this.font,
+                    Component.literal("§8Нет входящих..."), x + 35, y + 140, 0xFF555577, false);
+        }
+
+        // Frequency label
+        graphics.drawString(this.font,
+                Component.literal("§7Частота"), x + 68, y + 45, 0xFF9999BB, false);
+    }
+
+    @Override
+    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
+        // Handled in render() above to avoid double-drawing
+    }
+}
